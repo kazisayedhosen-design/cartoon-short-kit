@@ -1,4 +1,4 @@
-name: Build Linux x64 node_modules.zip
+name: Build Linux x64 node_modules (<=100MB parts)
 
 on:
   workflow_dispatch:
@@ -25,26 +25,42 @@ jobs:
         run: |
           pnpm install --frozen-lockfile --config.node-linker=hoisted
 
-      - name: Verify TypeScript and Remotion on Node 18.20.4
+      - name: Trim musl binary, source maps, and test files safely
+        run: |
+          du -sh node_modules/@remotion/compositor* node_modules/three node_modules/typescript || true
+          rm -rf node_modules/@remotion/compositor-linux-x64-musl
+          find node_modules -type f \( -name "*.map" -o -name "*.tsbuildinfo" \) -delete
+          find node_modules -type d \( -name "__tests__" -o -name "test" -o -name "tests" \) -prune -exec rm -rf {} + || true
+          du -sh node_modules
+
+      - name: Verify TypeScript and Remotion still pass after trim on Node 18.20.4
         run: |
           ./node_modules/.bin/tsc --noEmit
           node -e "import('remotion').then(()=>import('three')).then(()=>console.log('REMO_THREE_NODE18_OK'))"
           npx remotion compositions src/index.ts
 
-      - name: Pack node_modules.zip cleanly
+      - name: Pack node_modules.zip (and split <=95MB parts if >99MB)
         run: |
-          zip -q -r -y node_modules.zip node_modules
-          ls -lh node_modules.zip
+          mkdir -p dist_deps
+          zip -9 -q -r -y dist_deps/node_modules.zip node_modules
+          SIZE=$(stat -c%s dist_deps/node_modules.zip)
+          echo "TRIMMED_ZIP_BYTES=$SIZE"
+          ls -lh dist_deps/node_modules.zip
+          if [ "$SIZE" -gt 99000000 ]; then
+            echo "Single zip > 99MB; also creating <=95MB parts (node_modules.zip.000.part, ...)"
+            split -b 95000000 -d -a 3 --additional-suffix=.part dist_deps/node_modules.zip dist_deps/node_modules.zip.
+            rm -f dist_deps/node_modules.zip
+          fi
+          ls -lh dist_deps/
 
-      - name: Publish GitHub Release with direct download link
+      - name: Publish GitHub Release assets
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           TAG="deps-linux-x64"
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" node_modules.zip --clobber
-          else
-            gh release create "$TAG" node_modules.zip \
-              --title "Linux x86_64 Offline node_modules (Node 18)" \
-              --notes "Prebuilt flat Linux x86_64 node_modules.zip verified on Node v18.20.4 for cartoon-short-kit (Google Gemini Sandbox offline use)."
+            gh release delete "$TAG" -y || true
           fi
+          gh release create "$TAG" dist_deps/* \
+            --title "Linux x86_64 Offline node_modules (<=100MB, Node 18)" \
+            --notes "Prebuilt flat Linux x86_64 node_modules (Debian 12 glibc compositor + esbuild linux-x64) verified on Node v18.20.4. If split into .part files: cat node_modules.zip.*.part > node_modules.zip && unzip -q node_modules.zip"
