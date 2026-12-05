@@ -55,6 +55,10 @@ on:
           - "angle"
           - "swiftshader"
         default: "swangle"
+      frame_range:
+        description: "Optional frame range a-b for fast CI test (blank = full video)"
+        required: false
+        default: ""
       run_qa:
         description: "Run -14 LUFS audio mix and frame-by-frame QA"
         required: true
@@ -71,6 +75,7 @@ jobs:
     outputs:
       slug: ${{ steps.meta.outputs.slug }}
       comp_id: ${{ steps.meta.outputs.comp_id }}
+      is_partial: ${{ steps.meta.outputs.is_partial }}
       matrix: ${{ steps.meta.outputs.matrix }}
     steps:
       - uses: actions/checkout@v4
@@ -93,13 +98,15 @@ jobs:
       - name: Resolve chunk matrix
         id: meta
         run: |
-          JSON=$(node scripts/ci_render.mjs matrix "${{ inputs.slug }}" "${{ inputs.chunks }}" "${{ inputs.composition }}")
+          JSON=$(node scripts/ci_render.mjs matrix "${{ inputs.slug }}" "${{ inputs.chunks }}" "${{ inputs.composition }}" "--range=${{ inputs.frame_range }}")
           echo "matrix_json=$JSON"
           SLUG=$(node -e "const d=JSON.parse(process.argv[1]); console.log(d.slug)" "$JSON")
           COMP=$(node -e "const d=JSON.parse(process.argv[1]); console.log(d.compId)" "$JSON")
+          PARTIAL=$(node -e "const d=JSON.parse(process.argv[1]); console.log(Boolean(d.isPartial))" "$JSON")
           CHUNKS=$(node -e "const d=JSON.parse(process.argv[1]); console.log(JSON.stringify(d.chunks))" "$JSON")
           echo "slug=$SLUG" >> "$GITHUB_OUTPUT"
           echo "comp_id=$COMP" >> "$GITHUB_OUTPUT"
+          echo "is_partial=$PARTIAL" >> "$GITHUB_OUTPUT"
           echo "matrix=$CHUNKS" >> "$GITHUB_OUTPUT"
 
       - name: Bundle Remotion once
@@ -227,7 +234,8 @@ jobs:
             "${{ needs.prepare.outputs.slug }}" \
             "--crf=${{ inputs.crf }}" \
             "--preset=${{ inputs.preset }}" \
-            "--qa=${{ inputs.run_qa }}"
+            "--qa=${{ inputs.run_qa }}" \
+            "--partial=${{ needs.prepare.outputs.is_partial }}"
 
       - name: Write QA summary
         if: always() && inputs.run_qa

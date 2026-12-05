@@ -14,7 +14,7 @@ import { GradeEffect, GRADES, GRADE_STRENGTH, gradeFor } from "./grade";
 import { Kit } from "./build";
 import { TOTAL, FLASH_AT, SHOTS, layersAt, dofAt } from "./story";
 import { Captions } from "../../shared/Captions";
-import { getPostToggles } from "../../shared/postConfig";
+import { getPostToggles, ThreeFirstPaintGate } from "../../shared/postConfig";
 import { HORNET_SRT } from "./captionsData";
 
 export const HORNET_OVEN_FRAMES = TOTAL;
@@ -98,6 +98,7 @@ const Inner: React.FC<{ id: number; kit: Kit }> = ({ id, kit }) => {
     <>
       <primitive object={world.root} dispose={null} />
       {post}
+      <ThreeFirstPaintGate />
     </>
   );
 };
@@ -110,7 +111,7 @@ const ShotView: React.FC<{ id: number; kit: Kit; alpha: number }> = ({ id, kit, 
       height={1920}
       {...(dprOverride() ? { dpr: dprOverride() } : {})}
       shadows
-      gl={{ antialias: false, stencil: false, powerPreference: "high-performance", toneMappingExposure: 1.0 }}
+      gl={{ antialias: false, stencil: false, preserveDrawingBuffer: true, powerPreference: "high-performance", toneMappingExposure: 1.0 }}
       camera={{ fov: 42, near: 0.2, far: 1500 }}
     >
       <Inner id={id} kit={kit} />

@@ -63,18 +63,27 @@ if (cmd === "matrix") {
   const slug = pos[0] || "hornet-oven";
   const reqChunks = Math.max(1, Number(pos[1] || 4));
   const compOverride = pos[2] || "";
+  const rangeArg = flagVal(rest, "range", "");
   const compId = resolveCompId(slug, compOverride);
   const totalFrames = resolveTotalFrames(slug);
-  const n = Math.min(reqChunks, totalFrames);
+  let rangeA = 0;
+  let rangeB = totalFrames - 1;
+  if (rangeArg && /^\d+-\d+$/.test(rangeArg)) {
+    const [ra, rb] = rangeArg.split("-").map(Number);
+    rangeA = Math.max(0, Math.min(totalFrames - 1, ra));
+    rangeB = Math.max(rangeA, Math.min(totalFrames - 1, rb));
+  }
+  const span = rangeB - rangeA + 1;
+  const n = Math.min(reqChunks, span);
   const chunks = [];
   for (let i = 0; i < n; i++) {
-    const a = Math.floor((i * totalFrames) / n);
-    const b = Math.floor(((i + 1) * totalFrames) / n) - 1;
+    const a = rangeA + Math.floor((i * span) / n);
+    const b = rangeA + Math.floor(((i + 1) * span) / n) - 1;
     if (b >= a) {
       chunks.push({ idx: String(i).padStart(3, "0"), a, b });
     }
   }
-  process.stdout.write(JSON.stringify({ slug, compId, totalFrames, chunks }) + "\n");
+  process.stdout.write(JSON.stringify({ slug, compId, totalFrames, rangeA, rangeB, isPartial: span < totalFrames, chunks }) + "\n");
 } else if (cmd === "chunk") {
   const pos = posArgs(rest);
   const [slug, compId, aStr, bStr, outMp4] = pos;
@@ -119,6 +128,7 @@ if (cmd === "matrix") {
   const crf = flagVal(rest, "crf", "17");
   const preset = flagVal(rest, "preset", "slow");
   const runQa = flagVal(rest, "qa", "true") !== "false";
+  const isPartial = flagVal(rest, "partial", "false") === "true";
 
   const outDir = path.resolve("out", slug);
   const chunksDir = path.join(outDir, "ci_chunks");
@@ -138,7 +148,7 @@ if (cmd === "matrix") {
   const voicePath = path.join(outDir, "voice_48k.wav");
   const qaDir = path.join(outDir, "qa");
 
-  console.log(`[ci_render] Concatenating ${files.length} chunks -> ${rawMp4} (-preset ${preset} -crf ${crf})...`);
+  console.log(`[ci_render] Concatenating ${files.length} chunks -> ${rawMp4} (-preset ${preset} -crf ${crf}, partial=${isPartial})...`);
   runOrDie("ffmpeg", [
     "-v",
     "warning",
@@ -149,8 +159,7 @@ if (cmd === "matrix") {
     "0",
     "-i",
     concatPath,
-    "-frames:v",
-    String(totalFrames),
+    ...(isPartial ? [] : ["-frames:v", String(totalFrames)]),
     "-c:v",
     "libx264",
     "-preset",
@@ -164,7 +173,7 @@ if (cmd === "matrix") {
     rawMp4,
   ]);
 
-  if (fs.existsSync(shotsPath) && fs.existsSync(voicePath)) {
+  if (!isPartial && fs.existsSync(shotsPath) && fs.existsSync(voicePath)) {
     console.log(`[ci_render] Mixing -14.0 LUFS audio -> ${finalMp4}...`);
     runOrDie("python3", [
       "scripts/mix_short.py",
@@ -176,14 +185,14 @@ if (cmd === "matrix") {
       finalMp4,
     ]);
   } else {
-    console.log(`[ci_render] No voice_48k.wav/shots.json found; copying silent video -> ${finalMp4}`);
+    console.log(`[ci_render] Copying silent video -> ${finalMp4}`);
     fs.copyFileSync(rawMp4, finalMp4);
   }
 
   if (runQa) {
     console.log(`[ci_render] Running short_qa.py -> ${qaDir}/report.md...`);
     const qaArgs = ["scripts/short_qa.py", finalMp4, qaDir];
-    if (fs.existsSync(shotsPath)) qaArgs.push(shotsPath);
+    if (!isPartial && fs.existsSync(shotsPath)) qaArgs.push(shotsPath);
     runOrDie("python3", qaArgs);
 
     const reportPath = path.join(qaDir, "report.md");
@@ -192,6 +201,20 @@ if (cmd === "matrix") {
     if (!report.includes("black []")) {
       throw new Error("QA check failed: unexpected black frames detected in " + reportPath);
     }
+    const npzPath = path.join(qaDir, "perframe.npz");
+    const pyCheck = `
+import json, numpy as np
+d = np.load(${JSON.stringify(npzPath)})
+std = d["std"]
+shots = json.load(open(${JSON.stringify(shotsPath)})) if ${!isPartial && fs.existsSync(shotsPath) ? "True" : "False"} else {}
+planned = set()
+for a, b in shots.get("xfade", []) + shots.get("planned", []) + ([shots["flash"]] if "flash" in shots else []):
+    planned.update(range(a - 1, b + 1))
+flat = [i for i, v in enumerate(std) if float(v) < 0.08 and i not in planned]
+print("FLAT_OR_BLANK_FRAMES", flat[:20])
+assert not flat, f"Blank/flat WebGL frames detected: {flat[:20]}"
+`;
+    runOrDie("python3", ["-c", pyCheck]);
   }
 } else if (cmd === "cloud") {
   const pos = posArgs(rest);
