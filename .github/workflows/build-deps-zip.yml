@@ -37,7 +37,6 @@ jobs:
                  node_modules/@esbuild/android-* \
                  node_modules/@rspack \
                  node_modules/@remotion/studio \
-                 node_modules/@remotion/codemods \
                  node_modules/three/examples/jsm/libs/rhino3dm
           find node_modules -type f \( -name "*.map" -o -name "*.tsbuildinfo" \) -delete
           find node_modules -type d \( -name "__tests__" -o -name "test" -o -name "tests" \) -prune -exec rm -rf {} + || true
