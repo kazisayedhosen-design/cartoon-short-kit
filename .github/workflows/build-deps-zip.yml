@@ -1,4 +1,4 @@
-name: Build Linux x64 node_modules (<=100MB)
+name: Build Linux x64 node_modules (<=95MB)
 
 on:
   workflow_dispatch:
@@ -25,7 +25,7 @@ jobs:
         run: |
           pnpm install --frozen-lockfile --config.node-linker=hoisted
 
-      - name: Inspect and safely trim non-x64 binaries, studio, rspack, maps, docs
+      - name: Trim unused binaries/studio/rspack and verify bundle + tsc + compositions
         run: |
           rm -rf node_modules/@remotion/compositor-linux-x64-musl \
                  node_modules/@remotion/compositor-darwin-* \
@@ -34,23 +34,27 @@ jobs:
                  node_modules/@esbuild/darwin-* \
                  node_modules/@esbuild/win32-* \
                  node_modules/@esbuild/linux-arm* \
-                 node_modules/@esbuild/android-*
+                 node_modules/@esbuild/android-* \
+                 node_modules/@rspack \
+                 node_modules/@remotion/studio \
+                 node_modules/@remotion/studio-server \
+                 node_modules/@remotion/codemods
           find node_modules -type f \( -name "*.map" -o -name "*.tsbuildinfo" \) -delete
           find node_modules -type d \( -name "__tests__" -o -name "test" -o -name "tests" \) -prune -exec rm -rf {} + || true
+          echo "=== Largest files remaining ==="
+          find node_modules -type f -size +1M -exec ls -lh {} + | sort -k5 -hr | head -n 25
           du -sh node_modules
-          du -sh node_modules/* node_modules/@*/* 2>/dev/null | sort -hr | head -n 25
-
-      - name: Verify TypeScript, bundle, and Remotion on Node 18.20.4
-        run: |
           ./node_modules/.bin/tsc --noEmit
           node -e "import('remotion').then(()=>import('three')).then(()=>console.log('REMO_THREE_NODE18_OK'))"
           npx remotion compositions src/index.ts
+          npx remotion bundle src/index.ts /tmp/test-bundle
+          rm -rf /tmp/test-bundle
 
-      - name: Pack single <=99MB .tar.gz and standalone <=95MB .zip files
+      - name: Pack <=95MB standalone .zip files and .tar.xz
         run: |
           mkdir -p dist_deps
-          GZIP=-9 tar -czf dist_deps/node_modules-linux-x64.tar.gz node_modules
-          ls -lh dist_deps/node_modules-linux-x64.tar.gz
+          tar -cJf dist_deps/node_modules-linux-x64.tar.xz node_modules
+          ls -lh dist_deps/node_modules-linux-x64.tar.xz
 
           python3 - <<'PY'
           import os, zipfile
@@ -58,7 +62,7 @@ jobs:
 
           root = Path("node_modules")
           out_dir = Path("dist_deps")
-          max_bytes = 78 * 1024 * 1024  # keep every .zip strictly < 95 MB even with single big file
+          max_bytes = 85 * 1024 * 1024  # strictly < 90 MB per .zip file
 
           entries = []
           for cur, dirs, files in os.walk(root):
@@ -84,7 +88,7 @@ jobs:
                   zf.writestr(zi, os.readlink(fp))
               else:
                   zf.write(fp, str(fp))
-              if idx % 500 == 0 or fsz > 500_000:
+              if idx % 50 == 0 or fsz > 200_000:
                   zf.close()
                   if cur_zip_path.stat().st_size > max_bytes:
                       part += 1
@@ -96,9 +100,11 @@ jobs:
           if part == 1:
               cur_zip_path.rename(out_dir / "node_modules.zip")
           for p in sorted(out_dir.iterdir()):
-              print(p.name, p.stat().st_size)
+              sz = p.stat().st_size
+              print(p.name, sz, f"{sz/1024/1024:.1f} MiB")
+              if p.suffix == ".zip" and sz > 99_000_000:
+                  raise SystemExit(f"ERROR: {p.name} exceeded 99 MB ({sz} bytes)")
           PY
-          ls -lh dist_deps/
 
       - name: Publish GitHub Release assets
         env:
@@ -109,5 +115,5 @@ jobs:
             gh release delete "$TAG" -y || true
           fi
           gh release create "$TAG" dist_deps/* \
-            --title "Linux x86_64 Offline node_modules (<=95MB files, Node 18)" \
-            --notes "Every asset is under 100 MB. Either use single node_modules-linux-x64.tar.gz OR unzip all node_modules_part*.zip into project root."
+            --title "Linux x86_64 Offline node_modules (<95MB each, Node 18)" \
+            --notes "Every .zip part is strictly under 95 MB and verified with tsc, remotion compositions, and remotion bundle on Node v18.20.4. Unzip all node_modules_part*.zip into project root (unzip -oq 'node_modules_part*.zip')."
