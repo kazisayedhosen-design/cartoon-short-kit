@@ -1,0 +1,50 @@
+name: Build Linux x64 node_modules.zip
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-zip:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "18.20.4"
+
+      - name: Install flat Linux x64 dependencies (hoisted, Node 18)
+        run: |
+          pnpm install --frozen-lockfile --config.node-linker=hoisted
+
+      - name: Verify TypeScript and Remotion on Node 18.20.4
+        run: |
+          ./node_modules/.bin/tsc --noEmit
+          node -e "import('remotion').then(()=>import('three')).then(()=>console.log('REMO_THREE_NODE18_OK'))"
+          npx remotion compositions src/index.ts
+
+      - name: Pack node_modules.zip cleanly
+        run: |
+          zip -q -r -y node_modules.zip node_modules
+          ls -lh node_modules.zip
+
+      - name: Publish GitHub Release with direct download link
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="deps-linux-x64"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" node_modules.zip --clobber
+          else
+            gh release create "$TAG" node_modules.zip \
+              --title "Linux x86_64 Offline node_modules (Node 18)" \
+              --notes "Prebuilt flat Linux x86_64 node_modules.zip verified on Node v18.20.4 for cartoon-short-kit (Google Gemini Sandbox offline use)."
+          fi
