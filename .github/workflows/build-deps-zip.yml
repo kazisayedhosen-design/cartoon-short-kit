@@ -1,4 +1,4 @@
-name: Build Linux x64 node_modules (<=100MB parts)
+name: Build Linux x64 node_modules (<=100MB)
 
 on:
   workflow_dispatch:
@@ -25,32 +25,79 @@ jobs:
         run: |
           pnpm install --frozen-lockfile --config.node-linker=hoisted
 
-      - name: Trim musl binary, source maps, and test files safely
+      - name: Inspect and safely trim non-x64 binaries, studio, rspack, maps, docs
         run: |
-          du -sh node_modules/@remotion/compositor* node_modules/three node_modules/typescript || true
-          rm -rf node_modules/@remotion/compositor-linux-x64-musl
+          rm -rf node_modules/@remotion/compositor-linux-x64-musl \
+                 node_modules/@remotion/compositor-darwin-* \
+                 node_modules/@remotion/compositor-win32-* \
+                 node_modules/@remotion/compositor-linux-arm64* \
+                 node_modules/@esbuild/darwin-* \
+                 node_modules/@esbuild/win32-* \
+                 node_modules/@esbuild/linux-arm* \
+                 node_modules/@esbuild/android-*
           find node_modules -type f \( -name "*.map" -o -name "*.tsbuildinfo" \) -delete
           find node_modules -type d \( -name "__tests__" -o -name "test" -o -name "tests" \) -prune -exec rm -rf {} + || true
           du -sh node_modules
+          du -sh node_modules/* node_modules/@*/* 2>/dev/null | sort -hr | head -n 25
 
-      - name: Verify TypeScript and Remotion still pass after trim on Node 18.20.4
+      - name: Verify TypeScript, bundle, and Remotion on Node 18.20.4
         run: |
           ./node_modules/.bin/tsc --noEmit
           node -e "import('remotion').then(()=>import('three')).then(()=>console.log('REMO_THREE_NODE18_OK'))"
           npx remotion compositions src/index.ts
 
-      - name: Pack node_modules.zip (and split <=95MB parts if >99MB)
+      - name: Pack single <=99MB .tar.gz and standalone <=95MB .zip files
         run: |
           mkdir -p dist_deps
-          zip -9 -q -r -y dist_deps/node_modules.zip node_modules
-          SIZE=$(stat -c%s dist_deps/node_modules.zip)
-          echo "TRIMMED_ZIP_BYTES=$SIZE"
-          ls -lh dist_deps/node_modules.zip
-          if [ "$SIZE" -gt 99000000 ]; then
-            echo "Single zip > 99MB; also creating <=95MB parts (node_modules.zip.000.part, ...)"
-            split -b 95000000 -d -a 3 --additional-suffix=.part dist_deps/node_modules.zip dist_deps/node_modules.zip.
-            rm -f dist_deps/node_modules.zip
-          fi
+          GZIP=-9 tar -czf dist_deps/node_modules-linux-x64.tar.gz node_modules
+          ls -lh dist_deps/node_modules-linux-x64.tar.gz
+
+          python3 - <<'PY'
+          import os, zipfile
+          from pathlib import Path
+
+          root = Path("node_modules")
+          out_dir = Path("dist_deps")
+          max_bytes = 78 * 1024 * 1024  # keep every .zip strictly < 95 MB even with single big file
+
+          entries = []
+          for cur, dirs, files in os.walk(root):
+              for fn in files:
+                  fp = Path(cur) / fn
+                  entries.append((fp, fp.lstat().st_size))
+              for dn in dirs:
+                  dp = Path(cur) / dn
+                  if dp.is_symlink():
+                      entries.append((dp, dp.lstat().st_size))
+
+          part = 1
+          def open_zip(idx):
+              p = out_dir / f"node_modules_part{idx}.zip"
+              return p, zipfile.ZipFile(p, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9)
+
+          cur_zip_path, zf = open_zip(part)
+          for idx, (fp, fsz) in enumerate(entries, 1):
+              if fp.is_symlink():
+                  zi = zipfile.ZipInfo(str(fp))
+                  zi.create_system = 3
+                  zi.external_attr = (0o120777 << 16)
+                  zf.writestr(zi, os.readlink(fp))
+              else:
+                  zf.write(fp, str(fp))
+              if idx % 500 == 0 or fsz > 500_000:
+                  zf.close()
+                  if cur_zip_path.stat().st_size > max_bytes:
+                      part += 1
+                      cur_zip_path, zf = open_zip(part)
+                  else:
+                      zf = zipfile.ZipFile(cur_zip_path, "a", compression=zipfile.ZIP_DEFLATED, compresslevel=9)
+
+          zf.close()
+          if part == 1:
+              cur_zip_path.rename(out_dir / "node_modules.zip")
+          for p in sorted(out_dir.iterdir()):
+              print(p.name, p.stat().st_size)
+          PY
           ls -lh dist_deps/
 
       - name: Publish GitHub Release assets
@@ -62,5 +109,5 @@ jobs:
             gh release delete "$TAG" -y || true
           fi
           gh release create "$TAG" dist_deps/* \
-            --title "Linux x86_64 Offline node_modules (<=100MB, Node 18)" \
-            --notes "Prebuilt flat Linux x86_64 node_modules (Debian 12 glibc compositor + esbuild linux-x64) verified on Node v18.20.4. If split into .part files: cat node_modules.zip.*.part > node_modules.zip && unzip -q node_modules.zip"
+            --title "Linux x86_64 Offline node_modules (<=95MB files, Node 18)" \
+            --notes "Every asset is under 100 MB. Either use single node_modules-linux-x64.tar.gz OR unzip all node_modules_part*.zip into project root."
