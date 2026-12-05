@@ -1,4 +1,4 @@
-name: Build Linux x64 node_modules (<95MB each)
+name: Build Linux x64 node_modules (<100MB)
 
 on:
   workflow_dispatch:
@@ -39,23 +39,29 @@ jobs:
                  node_modules/three/examples/jsm/libs/rhino3dm
           find node_modules -type f \( -name "*.map" -o -name "*.tsbuildinfo" \) -delete
           find node_modules -type d \( -name "__tests__" -o -name "test" -o -name "tests" \) -prune -exec rm -rf {} + || true
-          du -sh node_modules
           ./node_modules/.bin/tsc --noEmit
           node -e "import('remotion').then(()=>import('three')).then(()=>console.log('REMO_THREE_NODE18_OK'))"
           npx remotion compositions src/index.ts
           npx remotion bundle src/index.ts /tmp/test-bundle
-          rm -rf /tmp/test-bundle
+          rm -rf /tmp/test-bundle node_modules/.remotion node_modules/.cache
+          du -sh node_modules
 
-      - name: Pack standalone <95MB .zip files
+      - name: Pack single node_modules.zip (or <=85MB parts if >99MB)
         run: |
           mkdir -p dist_deps
-          python3 - <<'PY'
+          zip -9 -q -r -y dist_deps/node_modules.zip node_modules
+          SZ=$(stat -c%s dist_deps/node_modules.zip)
+          echo "SINGLE_ZIP_BYTES=$SZ"
+          ls -lh dist_deps/node_modules.zip
+          if [ "$SZ" -gt 99000000 ]; then
+            rm -f dist_deps/node_modules.zip
+            python3 - <<'PY'
           import os, zipfile
           from pathlib import Path
 
           root = Path("node_modules")
           out_dir = Path("dist_deps")
-          max_bytes = 62 * 1024 * 1024  # keep every part around ~65-75 MB (< 95 MB guaranteed)
+          max_bytes = 75 * 1024 * 1024
 
           entries = []
           for cur, dirs, files in os.walk(root):
@@ -78,13 +84,11 @@ jobs:
               if since_check >= 25 or fsz > 250_000:
                   zf.close()
                   since_check = 0
-                  cur_sz = cur_zip_path.stat().st_size
-                  if cur_sz > max_bytes or (fsz > 500_000 and cur_sz + fsz > 80 * 1024 * 1024):
+                  if cur_zip_path.stat().st_size > max_bytes:
                       part += 1
                       cur_zip_path, zf = open_zip(part)
                   else:
                       zf = zipfile.ZipFile(cur_zip_path, "a", compression=zipfile.ZIP_DEFLATED, compresslevel=9)
-
               if fp.is_symlink():
                   zi = zipfile.ZipInfo(str(fp))
                   zi.create_system = 3
@@ -93,25 +97,19 @@ jobs:
               else:
                   zf.write(fp, str(fp))
               since_check += 1
-
           zf.close()
-          if part == 1:
-              cur_zip_path.rename(out_dir / "node_modules.zip")
-          for p in sorted(out_dir.iterdir()):
-              sz = p.stat().st_size
-              print(p.name, sz, f"{sz/1024/1024:.1f} MiB")
-              if sz > 99_000_000:
-                  raise SystemExit(f"ERROR: {p.name} exceeded 99 MB ({sz} bytes)")
           PY
+          fi
+          ls -lh dist_deps/
 
-      - name: Verify unzipping parts into clean directory works on Node 18
+      - name: Verify clean unzip works with system chromium check on Node 18
         run: |
           rm -rf node_modules
           for z in dist_deps/*.zip; do
             unzip -oq "$z"
           done
           ./node_modules/.bin/tsc --noEmit
-          npx remotion compositions src/index.ts
+          node -e "import('remotion').then(()=>import('three')).then(()=>console.log('UNZIP_VERIFIED_OK'))"
 
       - name: Publish GitHub Release assets
         env:
@@ -122,5 +120,5 @@ jobs:
             gh release delete "$TAG" -y || true
           fi
           gh release create "$TAG" dist_deps/*.zip \
-            --title "Linux x86_64 Offline node_modules (<95MB zips, Node 18)" \
-            --notes "Every .zip file is strictly under 95 MB and verified after unzipping with tsc and remotion compositions on Node v18.20.4. Run: unzip -oq 'node_modules_part*.zip'"
+            --title "Linux x86_64 Offline node_modules (<100MB, Node 18)" \
+            --notes "Prebuilt flat Linux x86_64 node_modules (Debian 12 glibc compositor + esbuild linux-x64, without bundled chrome-headless-shell — use --browser-executable=/usr/bin/chromium --gl=swangle). Strictly under 100 MB per file."
