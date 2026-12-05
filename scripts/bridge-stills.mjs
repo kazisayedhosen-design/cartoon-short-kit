@@ -30,7 +30,7 @@ function findBrowser() {
 }
 
 const browserExecutable = findBrowser();
-const gl = process.env.REMOTION_GL || (process.platform === "win32" ? "angle" : "swiftshader");
+const gl = process.env.REMOTION_GL || (process.platform === "win32" ? "angle" : "swangle");
 const chromiumOptions = { gl };
 const serveUrl = await bundle({
   entryPoint: path.resolve(process.env.BRIDGE_ENTRY || "src/index.ts"),
