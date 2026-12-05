@@ -1,0 +1,253 @@
+name: Render Cartoon Short
+
+on:
+  workflow_dispatch:
+    inputs:
+      slug:
+        description: "Short slug (e.g. hornet-oven)"
+        required: true
+        default: "hornet-oven"
+      composition:
+        description: "Remotion composition ID (blank = auto-resolve from slug)"
+        required: false
+        default: ""
+      chunks:
+        description: "Parallel render runners"
+        required: true
+        type: choice
+        options:
+          - "4"
+          - "1"
+          - "2"
+          - "6"
+          - "8"
+        default: "4"
+      scale:
+        description: "Output scale (1 = 1080x1920, 1.3333 = 1440x2560)"
+        required: true
+        default: "1"
+      crf:
+        description: "Final x264 CRF quality"
+        required: true
+        default: "17"
+      preset:
+        description: "Final x264 preset"
+        required: true
+        type: choice
+        options:
+          - "slow"
+          - "medium"
+        default: "slow"
+      msaa:
+        description: "Three.js EffectComposer MSAA samples (4 = full quality)"
+        required: true
+        type: choice
+        options:
+          - "4"
+          - "0"
+        default: "4"
+      gl:
+        description: "Chromium WebGL backend"
+        required: true
+        type: choice
+        options:
+          - "swangle"
+          - "angle"
+          - "swiftshader"
+        default: "swangle"
+      run_qa:
+        description: "Run -14 LUFS audio mix and frame-by-frame QA"
+        required: true
+        type: boolean
+        default: true
+
+concurrency:
+  group: render-${{ inputs.slug }}
+  cancel-in-progress: true
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      slug: ${{ steps.meta.outputs.slug }}
+      comp_id: ${{ steps.meta.outputs.comp_id }}
+      matrix: ${{ steps.meta.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "pnpm"
+
+      - name: Install Node dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck
+        run: pnpm run typecheck
+
+      - name: Resolve chunk matrix
+        id: meta
+        run: |
+          JSON=$(node scripts/ci_render.mjs matrix "${{ inputs.slug }}" "${{ inputs.chunks }}" "${{ inputs.composition }}")
+          echo "matrix_json=$JSON"
+          SLUG=$(node -e "const d=JSON.parse(process.argv[1]); console.log(d.slug)" "$JSON")
+          COMP=$(node -e "const d=JSON.parse(process.argv[1]); console.log(d.compId)" "$JSON")
+          CHUNKS=$(node -e "const d=JSON.parse(process.argv[1]); console.log(JSON.stringify(d.chunks))" "$JSON")
+          echo "slug=$SLUG" >> "$GITHUB_OUTPUT"
+          echo "comp_id=$COMP" >> "$GITHUB_OUTPUT"
+          echo "matrix=$CHUNKS" >> "$GITHUB_OUTPUT"
+
+      - name: Bundle Remotion once
+        run: pnpm exec remotion bundle src/index.ts build
+
+      - name: Upload bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: remotion-bundle-${{ steps.meta.outputs.slug }}
+          path: build/
+          retention-days: 1
+
+  render-chunk:
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        chunk: ${{ fromJson(needs.prepare.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "pnpm"
+
+      - name: Install Linux Chromium + Bangla font + ffmpeg deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            ffmpeg \
+            fonts-noto-core \
+            fonts-beng \
+            libasound2t64 \
+            libatk-bridge2.0-0 \
+            libatk1.0-0 \
+            libcairo2 \
+            libcups2 \
+            libdbus-1-3 \
+            libgbm1 \
+            libglu1-mesa \
+            libnss3 \
+            libpango-1.0-0 \
+            libxcomposite1 \
+            libxdamage1 \
+            libxfixes3 \
+            libxkbcommon-dev \
+            libxrandr2
+
+      - name: Install Node dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Restore Remotion headless Chromium cache
+        uses: actions/cache@v4
+        with:
+          path: node_modules/.remotion
+          key: ${{ runner.os }}-remotion-4.0.545
+
+      - name: Ensure Remotion headless browser
+        run: pnpm exec remotion browser ensure
+
+      - name: Download bundle
+        uses: actions/download-artifact@v4
+        with:
+          name: remotion-bundle-${{ needs.prepare.outputs.slug }}
+          path: build
+
+      - name: Render chunk ${{ matrix.chunk.idx }} (${{ matrix.chunk.a }}-${{ matrix.chunk.b }})
+        run: |
+          node scripts/ci_render.mjs chunk \
+            "${{ needs.prepare.outputs.slug }}" \
+            "${{ needs.prepare.outputs.comp_id }}" \
+            "${{ matrix.chunk.a }}" \
+            "${{ matrix.chunk.b }}" \
+            "out/${{ needs.prepare.outputs.slug }}/ci_chunks/chunk_${{ matrix.chunk.idx }}.mp4" \
+            "--scale=${{ inputs.scale }}" \
+            "--gl=${{ inputs.gl }}" \
+            "--msaa=${{ inputs.msaa }}" \
+            "--concurrency=2" \
+            "--crf=10" \
+            "--preset=veryfast"
+
+      - name: Upload chunk artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: chunk-${{ needs.prepare.outputs.slug }}-${{ matrix.chunk.idx }}
+          path: out/${{ needs.prepare.outputs.slug }}/ci_chunks/chunk_${{ matrix.chunk.idx }}.mp4
+          retention-days: 1
+
+  finalize:
+    needs: [prepare, render-chunk]
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install ffmpeg + Python audio/QA tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg python3-venv python3-pip
+          python3 -m venv /tmp/ci-venv
+          /tmp/ci-venv/bin/pip install --no-cache-dir numpy scipy pillow
+          echo "/tmp/ci-venv/bin" >> "$GITHUB_PATH"
+
+      - name: Download rendered chunks
+        uses: actions/download-artifact@v4
+        with:
+          pattern: chunk-${{ needs.prepare.outputs.slug }}-*
+          merge-multiple: true
+          path: out/${{ needs.prepare.outputs.slug }}/ci_chunks
+
+      - name: Encode final MP4, mix -14 LUFS audio, and run QA
+        run: |
+          node scripts/ci_render.mjs finalize \
+            "${{ needs.prepare.outputs.slug }}" \
+            "--crf=${{ inputs.crf }}" \
+            "--preset=${{ inputs.preset }}" \
+            "--qa=${{ inputs.run_qa }}"
+
+      - name: Write QA summary
+        if: always() && inputs.run_qa
+        run: |
+          REPORT="out/${{ needs.prepare.outputs.slug }}/qa/report.md"
+          if [ -f "$REPORT" ]; then
+            {
+              echo "## Render QA: ${{ needs.prepare.outputs.slug }}"
+              echo '```'
+              cat "$REPORT"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload final MP4 + QA
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ needs.prepare.outputs.slug }}-final
+          path: |
+            out/${{ needs.prepare.outputs.slug }}/final.mp4
+            out/${{ needs.prepare.outputs.slug }}/mix.wav
+            out/${{ needs.prepare.outputs.slug }}/qa/
+          retention-days: 14

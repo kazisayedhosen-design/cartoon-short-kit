@@ -1,0 +1,45 @@
+{
+  "name": "cartoon-short-kit",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Remotion + Three.js + React Three Fiber 2D-on-3D cartoon story short studio (from mromidev/claude-animated-shorts)",
+  "scripts": {
+    "dev": "remotion studio src/index.ts",
+    "studio": "remotion studio src/index.ts --port 3000",
+    "build": "remotion bundle src/index.ts",
+    "render": "remotion render src/index.ts BridgeShort out/bridge/video.mp4 --codec h264 --crf 16 --scale 1.3333",
+    "render:bridge": "remotion render src/index.ts BridgeShort out/bridge/video.mp4 --codec h264 --crf 16 --scale 1.3333",
+    "still": "remotion still src/index.ts BridgeShort",
+    "stills": "node scripts/stills.mjs",
+    "stills:bridge": "node scripts/stills.mjs bridge 0,180,1038,1450 0.5",
+    "new-short": "node scripts/new_short.mjs",
+    "align": "python3 scripts/align_voice.py",
+    "mix": "python3 scripts/mix_short.py",
+    "shots": "python3 scripts/bridge_shots.py",
+    "qa": "python3 scripts/short_qa.py",
+    "typecheck": "tsc --noEmit",
+    "stills:hornet-oven": "node scripts/stills.mjs hornet-oven",
+    "render:hornet-oven": "remotion render src/index.ts HornetOvenShort out/hornet-oven/raw_video.mp4 --codec h264 --crf 17 --x264-preset slow --image-format png",
+    "render:fast": "node scripts/render_webview.mjs",
+    "render:cloud": "node scripts/ci_render.mjs cloud"
+  },
+  "dependencies": {
+    "@react-three/fiber": "^9.8.2",
+    "@react-three/postprocessing": "^3.2.2",
+    "@remotion/bundler": "4.0.545",
+    "@remotion/cli": "4.0.545",
+    "@remotion/renderer": "4.0.545",
+    "@remotion/three": "4.0.545",
+    "postprocessing": "6.37.2",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "remotion": "4.0.545",
+    "three": "0.175.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.1.0",
+    "@types/react-dom": "^19.1.0",
+    "@types/three": "0.175.0",
+    "typescript": "^5.9.3"
+  }
+}

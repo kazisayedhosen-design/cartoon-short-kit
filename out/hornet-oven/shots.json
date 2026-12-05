@@ -1,0 +1,100 @@
+{
+  "fps": 30,
+  "durationS": 57.2,
+  "totalFrames": 1716,
+  "hookEndFrame": 194,
+  "preTwistSilence": [
+    48.25,
+    48.75
+  ],
+  "twistDropFrame": 1463,
+  "voiceWav": "/data/user/0/ai.antigem/files/home/projects/cartoon-short-kit/out/hornet-oven/voice_48k.wav",
+  "wordsFile": "/data/user/0/ai.antigem/files/home/projects/cartoon-short-kit/out/hornet-oven/words.json",
+  "srtFile": "/data/user/0/ai.antigem/files/home/projects/cartoon-short-kit/out/hornet-oven/captions.srt",
+  "shots": [
+    {
+      "id": 1,
+      "beat": "hook",
+      "a": 0,
+      "b": 194,
+      "light": "day",
+      "camHint": "Frame-0 hornet lands on cedar hive porch -> bees rush to hug"
+    },
+    {
+      "id": 2,
+      "beat": "setting",
+      "a": 194,
+      "b": 395,
+      "light": "day",
+      "camHint": "Wide forest glade pull-back showing cedar hive tree & scale threat"
+    },
+    {
+      "id": 3,
+      "beat": "escalation",
+      "a": 395,
+      "b": 782,
+      "light": "dusk",
+      "camHint": "Stinger snaps on armor -> hornet laughs -> 500 bees form living ball"
+    },
+    {
+      "id": 4,
+      "beat": "mystery",
+      "a": 782,
+      "b": 902,
+      "light": "night",
+      "camHint": "Tight trembling bee-ball close-up with glowing amber cracks"
+    },
+    {
+      "id": 5,
+      "beat": "explanation",
+      "a": 902,
+      "b": 1294,
+      "light": "cutaway",
+      "camHint": "Warm miniature exercise room cutaway -> bee-ball 47C thermometer cutaway"
+    },
+    {
+      "id": 6,
+      "beat": "pre_twist_payoff",
+      "a": 1294,
+      "b": 1463,
+      "light": "storm",
+      "camHint": "50C vs hornet... slow claustrophobic push-in into 500ms silent pause"
+    },
+    {
+      "id": 7,
+      "beat": "twist_finale",
+      "a": 1463,
+      "b": 1716,
+      "light": "golden_climax",
+      "camHint": "46C twist drop! Steam burst, KO hornet, radiant sunbeams on smiling bees"
+    }
+  ],
+  "xfade": [
+    [
+      191,
+      197
+    ],
+    [
+      392,
+      398
+    ],
+    [
+      779,
+      785
+    ],
+    [
+      899,
+      905
+    ],
+    [
+      1291,
+      1297
+    ]
+  ],
+  "planned": [
+    [
+      1463,
+      1471
+    ]
+  ]
+}
