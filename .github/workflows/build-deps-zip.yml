@@ -1,4 +1,4 @@
-name: Build Linux x64 node_modules (<=95MB)
+name: Build Linux x64 node_modules (<95MB each)
 
 on:
   workflow_dispatch:
@@ -25,7 +25,7 @@ jobs:
         run: |
           pnpm install --frozen-lockfile --config.node-linker=hoisted
 
-      - name: Trim unused binaries/studio/rspack and verify bundle + tsc + compositions
+      - name: Trim unused platform binaries/rspack and verify bundle + tsc + compositions
         run: |
           rm -rf node_modules/@remotion/compositor-linux-x64-musl \
                  node_modules/@remotion/compositor-darwin-* \
@@ -39,8 +39,6 @@ jobs:
                  node_modules/three/examples/jsm/libs/rhino3dm
           find node_modules -type f \( -name "*.map" -o -name "*.tsbuildinfo" \) -delete
           find node_modules -type d \( -name "__tests__" -o -name "test" -o -name "tests" \) -prune -exec rm -rf {} + || true
-          echo "=== Largest files remaining ==="
-          find node_modules -type f -size +1M -exec ls -lh {} + | sort -k5 -hr | head -n 25
           du -sh node_modules
           ./node_modules/.bin/tsc --noEmit
           node -e "import('remotion').then(()=>import('three')).then(()=>console.log('REMO_THREE_NODE18_OK'))"
@@ -48,19 +46,16 @@ jobs:
           npx remotion bundle src/index.ts /tmp/test-bundle
           rm -rf /tmp/test-bundle
 
-      - name: Pack <=95MB standalone .zip files and .tar.xz
+      - name: Pack standalone <95MB .zip files
         run: |
           mkdir -p dist_deps
-          tar -cJf dist_deps/node_modules-linux-x64.tar.xz node_modules
-          ls -lh dist_deps/node_modules-linux-x64.tar.xz
-
           python3 - <<'PY'
           import os, zipfile
           from pathlib import Path
 
           root = Path("node_modules")
           out_dir = Path("dist_deps")
-          max_bytes = 85 * 1024 * 1024  # strictly < 90 MB per .zip file
+          max_bytes = 66 * 1024 * 1024  # rotate well before 95 MB even if next file is 21 MB libavcodec.so
 
           entries = []
           for cur, dirs, files in os.walk(root):
@@ -72,6 +67,7 @@ jobs:
                   if dp.is_symlink():
                       entries.append((dp, dp.lstat().st_size))
 
+          # Sort biggest files first or walk deterministically while checking BEFORE giant files
           part = 1
           def open_zip(idx):
               p = out_dir / f"node_modules_part{idx}.zip"
@@ -79,6 +75,14 @@ jobs:
 
           cur_zip_path, zf = open_zip(part)
           for idx, (fp, fsz) in enumerate(entries, 1):
+              if fsz > 2_000_000:
+                  zf.close()
+                  if cur_zip_path.stat().st_size + fsz > 90 * 1024 * 1024:
+                      part += 1
+                      cur_zip_path, zf = open_zip(part)
+                  else:
+                      zf = zipfile.ZipFile(cur_zip_path, "a", compression=zipfile.ZIP_DEFLATED, compresslevel=9)
+
               if fp.is_symlink():
                   zi = zipfile.ZipInfo(str(fp))
                   zi.create_system = 3
@@ -86,7 +90,8 @@ jobs:
                   zf.writestr(zi, os.readlink(fp))
               else:
                   zf.write(fp, str(fp))
-              if idx % 50 == 0 or fsz > 200_000:
+
+              if idx % 100 == 0:
                   zf.close()
                   if cur_zip_path.stat().st_size > max_bytes:
                       part += 1
@@ -100,9 +105,18 @@ jobs:
           for p in sorted(out_dir.iterdir()):
               sz = p.stat().st_size
               print(p.name, sz, f"{sz/1024/1024:.1f} MiB")
-              if p.suffix == ".zip" and sz > 99_000_000:
+              if sz > 99_000_000:
                   raise SystemExit(f"ERROR: {p.name} exceeded 99 MB ({sz} bytes)")
           PY
+
+      - name: Verify unzipping parts into clean directory works on Node 18
+        run: |
+          rm -rf node_modules
+          for z in dist_deps/*.zip; do
+            unzip -oq "$z"
+          done
+          ./node_modules/.bin/tsc --noEmit
+          npx remotion compositions src/index.ts
 
       - name: Publish GitHub Release assets
         env:
@@ -112,6 +126,6 @@ jobs:
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release delete "$TAG" -y || true
           fi
-          gh release create "$TAG" dist_deps/* \
-            --title "Linux x86_64 Offline node_modules (<95MB each, Node 18)" \
-            --notes "Every .zip part is strictly under 95 MB and verified with tsc, remotion compositions, and remotion bundle on Node v18.20.4. Unzip all node_modules_part*.zip into project root (unzip -oq 'node_modules_part*.zip')."
+          gh release create "$TAG" dist_deps/*.zip \
+            --title "Linux x86_64 Offline node_modules (<95MB zips, Node 18)" \
+            --notes "Every .zip file is strictly under 95 MB and verified after unzipping with tsc and remotion compositions on Node v18.20.4. Run: unzip -oq 'node_modules_part*.zip'"
