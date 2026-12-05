@@ -5,6 +5,7 @@ out/**/*.mp4
 out/**/*.mkv
 out/**/*.jpg
 out/**/*.png
+out/*.zip
 out/**/segs/
 out/**/qa/
 out/**/frames/

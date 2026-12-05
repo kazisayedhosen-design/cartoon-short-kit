@@ -1,0 +1,92 @@
+{
+  "fps": 30,
+  "durationS": 38.32,
+  "totalFrames": 1150,
+  "hookEndFrame": 162,
+  "preTwistSilence": [
+    30.92,
+    31.32
+  ],
+  "twistDropFrame": 940,
+  "voiceWav": "/working_dir/c_38c63ecec2007002/cartoon-short-kit/out/lemon-robber/voice_48k.wav",
+  "wordsFile": "/working_dir/c_38c63ecec2007002/cartoon-short-kit/out/lemon-robber/words.json",
+  "srtFile": "/working_dir/c_38c63ecec2007002/cartoon-short-kit/out/lemon-robber/captions.srt",
+  "shots": [
+    {
+      "id": 1,
+      "beat": "hook",
+      "a": 0,
+      "b": 162,
+      "light": "day",
+      "camHint": "Frame-0 CU lemon squeeze outside bank -> whip reveal"
+    },
+    {
+      "id": 2,
+      "beat": "setting",
+      "a": 162,
+      "b": 438,
+      "light": "cutaway",
+      "camHint": "1995 Pittsburgh kitchen desk + invisible-ink idea lightbulb"
+    },
+    {
+      "id": 3,
+      "beat": "escalation",
+      "a": 438,
+      "b": 608,
+      "light": "dusk",
+      "camHint": "Polaroid camera pointed sideways -> blank photo euphoria"
+    },
+    {
+      "id": 4,
+      "beat": "mystery",
+      "a": 608,
+      "b": 760,
+      "light": "day",
+      "camHint": "Marble bank lobby heist waving straight at red-blinking CCTV"
+    },
+    {
+      "id": 5,
+      "beat": "pre_twist_payoff",
+      "a": 760,
+      "b": 940,
+      "light": "night",
+      "camHint": "Evening porch arrest + red/blue cruiser strobes + CCTV mugshot reveal"
+    },
+    {
+      "id": 6,
+      "beat": "twist_finale",
+      "a": 940,
+      "b": 1150,
+      "light": "golden_climax",
+      "camHint": "Twist drop -> Dunning-Kruger Mount Stupid peak curve + smug lemon crown"
+    }
+  ],
+  "xfade": [
+    [
+      159,
+      165
+    ],
+    [
+      435,
+      441
+    ],
+    [
+      605,
+      611
+    ],
+    [
+      757,
+      763
+    ]
+  ],
+  "flash": [
+    515,
+    519
+  ],
+  "planned": [
+    [
+      940,
+      948
+    ]
+  ]
+}

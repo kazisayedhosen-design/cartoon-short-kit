@@ -21,7 +21,9 @@
     "stills:hornet-oven": "node scripts/stills.mjs hornet-oven",
     "render:hornet-oven": "remotion render src/index.ts HornetOvenShort out/hornet-oven/raw_video.mp4 --codec h264 --crf 17 --x264-preset slow --image-format png",
     "render:fast": "node scripts/render_webview.mjs",
-    "render:cloud": "node scripts/ci_render.mjs cloud"
+    "render:cloud": "node scripts/ci_render.mjs cloud",
+    "stills:lemon-robber": "node scripts/stills.mjs lemon-robber",
+    "render:lemon-robber": "remotion render src/index.ts LemonRobberShort out/lemon-robber/raw_video.mp4 --codec h264 --crf 17 --x264-preset slow --image-format png"
   },
   "dependencies": {
     "@react-three/fiber": "^9.8.2",
